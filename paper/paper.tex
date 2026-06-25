@@ -1,0 +1,324 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black, citecolor=blue!50!black}
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+
+\title{\textbf{Does Ensemble Feature Selection Improve\\ Stock-Return Prediction?}\\[0.3em]
+\large An Empirical Study on S\&P~500 Equities}
+\author{Emanuele Tartaglione}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Feature selection is widely used in financial machine learning, but it is rarely
+asked whether \emph{combining} several selection methods into an ensemble
+actually improves out-of-sample prediction relative to using a single method or
+no selection at all. We study this directly on a universe of large-cap US
+equities. Holding the classifier fixed (gradient-boosted trees) and varying
+\emph{only} the feature-selection step, we compare five schemes --- all
+features, a univariate filter, the lasso, random-forest importance, and an
+ensemble that rank-aggregates lasso stability, random-forest importance and the
+univariate filter --- in an embargoed walk-forward evaluation on a
+cross-sectional, market-neutral prediction target.
+We find that no method achieves an out-of-sample AUC distinguishable from
+random ($0.5$), and that the ensemble does \emph{not} improve on either the
+no-selection baseline or the single-method selectors; paired tests detect no
+significant advantage (all $p>0.13$). An in-sample check confirms the classifier
+fits substantial structure in-sample (mean AUC $0.72$) that fails to generalise
+(mean $0.51$), locating the null in weak-form market efficiency rather than a
+broken pipeline. The contribution is a transparent, leakage-controlled protocol
+and an honest negative result.
+\end{abstract}
+
+\section{Introduction}
+Predicting the cross-section of stock returns from historical price and volume
+data is a hard, low-signal problem. A standard pipeline engineers many
+technical and statistical features and feeds them to a machine-learning model.
+Because such features are numerous, correlated and noisy, \emph{feature
+selection} is a natural ingredient: it can reduce overfitting, improve
+stability and aid interpretability. A large menu of selection methods exists
+--- filters, embedded penalties such as the lasso, and importance scores from
+tree ensembles --- and a recurring idea in the literature is to \emph{combine}
+them into an \emph{ensemble feature selector}, on the intuition that aggregating
+diverse, individually-noisy signals yields a more robust feature set.
+
+This paper asks a deliberately narrow question:
+
+\begin{quote}
+\emph{Does ensemble feature selection improve the out-of-sample prediction of
+cross-sectional stock-return direction, relative to using all features or any
+single selection method?}
+\end{quote}
+
+The contribution is not a trading strategy but a clean, honest
+\emph{methodological comparison}. We isolate the effect of feature selection by
+holding everything else constant, and we report standard classification metrics
+out of sample, with paired significance tests across time.
+
+\section{Data and Prediction Target}
+\textbf{Universe.} We use a universe of 93 large-cap US equities
+(Section~\ref{sec:limits} discusses survivorship bias). Daily adjusted OHLCV
+data are obtained from Yahoo Finance for 2017--2025; the first year is reserved
+for indicator warm-up.
+
+\textbf{Features.} We construct 28 scale-free features so that values are
+comparable across stocks and through time, deliberately excluding raw price
+levels. They fall into five groups: trend / moving-average relationships
+(e.g.\ price relative to the 50- and 200-day averages, MACD), momentum
+oscillators (RSI, stochastics, Williams~\%R, CCI, ADX directional difference,
+Bollinger \%B), volatility (ATR\%, realised volatility over 21 and 63 days and
+their ratio), volume (volume ratio), and return / path-shape statistics
+(multi-horizon log returns, rolling skewness, kurtosis, $z$-score and maximum
+drawdown).
+
+\textbf{Target.} The label is \emph{cross-sectional} and market-neutral: for
+each stock on each date we ask whether its forward 21-trading-day return will
+\emph{exceed the universe median} on that date. Formally, with $r_{i,t}$ the
+forward 21-day log return of stock $i$ and $m_t = \mathrm{median}_i\, r_{i,t}$,
+\[
+y_{i,t} = \mathbf{1}\!\left[\, r_{i,t} > m_t \,\right].
+\]
+This removes the market factor and focuses the problem on relative
+stock-picking, which is precisely where feature selection is most plausibly
+useful, and yields an approximately balanced two-class problem.
+
+\section{Method}
+\subsection{Feature-selection schemes}
+We compare five schemes, each of which returns a feature subset (of size
+$k=15$ where applicable):
+\begin{enumerate}
+\item \textbf{All features} --- no selection (baseline).
+\item \textbf{Univariate filter} --- keep the $k$ features with the largest
+absolute point-biserial correlation with the label.
+\item \textbf{Lasso} --- $L_1$-penalised logistic regression; keep the $k$
+features with the largest absolute coefficients at the cross-validated penalty.
+\item \textbf{Random-forest importance} --- keep the $k$ features with the
+highest Gini importance.
+\item \textbf{Ensemble} --- the method under test. We rank features by three
+signals: lasso \emph{stability} (selection frequency over 25 bootstrap
+resamples), random-forest importance, and the univariate filter; each ranking
+is normalised to $[0,1]$ and the three are \emph{averaged}; we keep the top $k$.
+\end{enumerate}
+
+\subsection{Fixed classifier and walk-forward protocol}
+The classifier is \textbf{identical} for every scheme: gradient-boosted trees
+(XGBoost) with fixed hyperparameters. Only the input feature set changes, so any
+performance difference is attributable to selection alone.
+
+Evaluation is \textbf{walk-forward}. On each monthly test date $t$ we train on
+all observations whose label window closed at least 21 trading days before
+$t$. This \textbf{embargo} is essential: because the 21-day forward label
+overlaps in calendar time, naively training on data up to $t$ would leak future
+information into the test set. Feature selection is performed on the training
+fold only; the selected model then predicts the test-date cross-section. We
+collect out-of-sample predicted probabilities versus realised labels across all
+83 folds (\,2018--2025\,).
+
+\subsection{Metrics}
+We report, pooled across all out-of-sample predictions, the area under the ROC
+curve (AUC), accuracy, $F_1$, and the Matthews correlation coefficient (MCC).
+To test whether the ensemble differs from each alternative, we compute the AUC
+\emph{per fold} and apply a paired Wilcoxon signed-rank test across folds.
+
+\section{Results}
+Across 83 monthly out-of-sample folds (2018--2025) the picture is
+strikingly uniform (Table~\ref{tab:metrics}). \emph{No} feature-selection
+scheme produces an AUC distinguishable from random: all five lie within
+$\pm0.014$ of $0.5$, accuracies sit near $50\%$, and Matthews correlation
+coefficients are essentially zero. The ensemble, far from leading, posts the
+\emph{second-lowest} AUC ($0.487$), below the no-selection baseline ($0.495$)
+and the best single method (lasso, $0.496$).
+
+\begin{table}[h]\centering
+\caption{Pooled out-of-sample classification metrics by feature-selection
+method (83 monthly folds, 2018--2025). Every AUC is statistically
+indistinguishable from $0.5$.}
+\label{tab:metrics}
+\begin{tabular}{lcccc}
+\toprule
+Method & AUC & Accuracy & $F_1$ & MCC \\
+\midrule
+All features      & 0.4954 & 0.4979 & 0.4725 & $-0.0051$ \\
+Univariate filter & 0.4863 & 0.4910 & 0.4723 & $-0.0186$ \\
+Lasso             & 0.4963 & 0.4957 & 0.4746 & $-0.0094$ \\
+RF importance     & 0.4957 & 0.4999 & 0.4800 & $-0.0008$ \\
+\textbf{Ensemble} & 0.4866 & 0.4884 & 0.4697 & $-0.0238$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To test the ensemble specifically, we compare its per-fold AUC against each
+alternative with a paired Wilcoxon signed-rank test (Table~\ref{tab:tests}).
+Every mean difference is negative --- the ensemble is, if anything, slightly
+\emph{worse} --- and no comparison is significant at the $5\%$ level.
+
+\begin{table}[h]\centering
+\caption{Paired Wilcoxon signed-rank tests of per-fold AUC: ensemble versus each
+alternative (83 folds). Negative differences indicate the ensemble underperforms;
+no comparison is significant.}
+\label{tab:tests}
+\begin{tabular}{lccc}
+\toprule
+Comparison & Mean AUC diff. & Median AUC diff. & $p$-value \\
+\midrule
+Ensemble $-$ All features      & $-0.0098$ & $-0.0079$ & 0.134 \\
+Ensemble $-$ Lasso             & $-0.0090$ & $-0.0074$ & 0.241 \\
+Ensemble $-$ RF importance     & $-0.0096$ & $-0.0032$ & 0.165 \\
+Ensemble $-$ Univariate filter & $-0.0008$ & $+0.0065$ & 0.949 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{../output/fig1_auc_by_method.png}
+\caption{Pooled out-of-sample AUC by feature-selection method. The dashed line
+marks random performance (0.5).}
+\label{fig:auc}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{../output/fig2_auc_over_time.png}
+\caption{Per-fold out-of-sample AUC over time, ensemble selection versus using
+all features (smoothed).}
+\label{fig:time}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.72\textwidth]{../output/fig3_selection_heatmap.png}
+\caption{Fraction of walk-forward folds in which each feature is selected, by
+method. This indicates which signals are robust through time.}
+\label{fig:heat}
+\end{figure}
+
+\subsection{Is the null genuine, or is the pipeline broken?}
+A blanket near-$0.5$ result invites the worry that the machinery simply cannot
+learn. To rule this out we refit the identical classifier on eight
+evenly-spaced folds and measure AUC on the \emph{training} rows (in-sample)
+against the held-out test date (out-of-sample). The classifier fits substantial
+in-sample structure --- mean in-sample AUC $0.72$ --- that evaporates out of
+sample (mean $0.51$; Table~\ref{tab:sanity}). The pipeline is therefore working
+as intended: the signal it finds in the training data is overfitting that does
+not generalise. This locates the negative result in the difficulty of the
+problem (weak-form efficiency), not in a coding error.
+
+\begin{table}[h]\centering
+\caption{In-sample versus out-of-sample AUC of the fixed classifier, averaged
+over eight evenly-spaced folds. The large gap is the signature of overfitting
+without a generalisable edge.}
+\label{tab:sanity}
+\begin{tabular}{lcc}
+\toprule
+ & In-sample AUC & Out-of-sample AUC \\
+\midrule
+Mean across folds & 0.719 & 0.507 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Which features survive selection}
+Even without out-of-sample predictive power, the selection frequencies
+(Fig.~\ref{fig:heat}) are interpretable: short- and medium-horizon momentum and
+return features (multi-horizon returns, RSI, $z$-score, MACD) and volatility
+measures are chosen most consistently across folds, whereas several oscillators
+are selected only intermittently. The ensemble's choices are, by construction, a
+stable blend of the three component rankings --- but that stability does not
+translate into a generalisation advantage here.
+
+\section{An illustrative economic check}
+As a secondary, descriptive exercise we translate predictions into a
+long/short portfolio (long the top-quintile probability names, short the bottom
+quintile, equal-weighted, rebalanced monthly) and report gross annualised
+return, volatility and Sharpe ratio (Table~\ref{tab:econ}). Consistent with the
+classification results, every variant loses money gross of costs, and the
+ensemble is again the worst (Sharpe $-0.51$). This is what one expects when the
+underlying predictions carry no out-of-sample edge.
+
+\begin{table}[h]\centering
+\caption{Illustrative long/short overlay, gross of costs (83 monthly periods).
+All Sharpe ratios are negative; descriptive only.}
+\label{tab:econ}
+\begin{tabular}{lcccc}
+\toprule
+Method & Ann.\ return & Ann.\ vol. & Sharpe & Hit rate \\
+\midrule
+All features      & $-4.8\%$ & 16.5\% & $-0.29$ & 48.2\% \\
+RF importance     & $-5.5\%$ & 16.3\% & $-0.34$ & 43.4\% \\
+Lasso             & $-7.1\%$ & 18.5\% & $-0.38$ & 42.2\% \\
+Univariate filter & $-5.9\%$ & 15.1\% & $-0.39$ & 47.0\% \\
+\textbf{Ensemble} & $-8.4\%$ & 16.4\% & $-0.51$ & 44.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{../output/fig4_backtest.png}
+\caption{Illustrative cumulative log return of the long/short overlay, gross of
+all costs. Descriptive only --- see limitations.}
+\label{fig:bt}
+\end{figure}
+We stress that this overlay ignores transaction costs, borrowing costs,
+capacity and the residual survivorship bias discussed below; it is reported only
+to give economic intuition for the differences in classification accuracy and
+should not be read as a tradeable result.
+
+\section{Limitations}\label{sec:limits}
+Several caveats bound the interpretation of these results.
+\begin{itemize}
+\item \textbf{Survivorship bias.} The universe is defined at the start of the
+sample and deliberately includes names that subsequently underperformed, but it
+is not a true point-in-time constituent file and excludes delisted firms.
+Crucially, the headline comparison is a \emph{within-sample contest between
+selection methods on identical data}, so this bias inflates every method
+roughly equally and does not drive the relative verdict; it does, however,
+contaminate the economic overlay, which is why that overlay is secondary.
+\item \textbf{Single asset class and period.} One equity universe over one
+2018--2025 sample; results need not generalise to other markets or regimes.
+\item \textbf{Fixed $k$ and one classifier.} We fix the subset size and use a
+single classifier family; a fuller study would vary both.
+\item \textbf{Low signal.} Cross-sectional direction prediction is inherently
+low-signal; small AUC differences, even if statistically detectable, may be
+economically fragile after costs.
+\end{itemize}
+
+\section{Conclusion}
+On a universe of large-cap US equities over 2018--2025, with a fixed
+gradient-boosted-tree classifier and a leakage-controlled walk-forward protocol,
+\emph{ensemble feature selection did not improve out-of-sample prediction of
+cross-sectional return direction}. It matched neither the no-selection baseline
+nor the single-method selectors, and on point estimates was marginally the
+weakest; none of the differences were statistically significant. An in-sample
+check confirms that the result reflects the genuine difficulty of the problem
+rather than a defective pipeline: the model fits the training data well but does
+not generalise.
+
+This is a deliberately honest negative result. It should not be read as evidence
+that ensemble feature selection is useless in general --- only that, for this
+target, feature set, horizon and market, combining selectors bought nothing over
+far simpler choices. The natural extensions are to richer feature sets
+(fundamentals, cross-asset and alternative data), other horizons and markets,
+and selection schemes that are themselves tuned out of sample. The value of the
+exercise lies less in the verdict than in the protocol used to reach it:
+fixing the classifier, embargoing overlapping labels, testing significance
+across folds, and validating the null with an in-sample control.
+
+\vspace{1em}
+\footnotesize
+\textbf{Reproducibility.} All code is available in the accompanying repository.
+The full experiment is reproduced with \texttt{Rscript R/run\_full.R}.
+
+\end{document}
